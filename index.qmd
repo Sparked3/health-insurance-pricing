@@ -16,24 +16,29 @@ This template suggests one way to tell the story. You may rename, combine, or re
 
 **In one or two short paragraphs, introduce the setting, audience, focused research question, data source, observational unit, response, important predictors, and one important data limitation. Lead with what makes the question worth answering.**
 
-How is the amount spent on healthcare related to age, sex, BMI, number of children, smoking status, and region of the United States you life in? This study is for those setting health insurance pricing so that they can better understand the effect of these factors on the amount of health insurance a policyholder will need. Understanding these relationships can help insurance companies make more informed decisions when determining insurance premiums and help policyholders identify factors associated with higher healthcare costs. The data comes from the `insurance.csv` dataset, originally published in Brett Lantz’s Machine Learning with R and available through Kaggle. The observational unit is one individual, with a total of 1,338 individuals and seven variables. The response variable is `charges`, which represents the total annual healthcare charges for each individual. The six candidate predictors are `age`, `sex`, `bmi`, `children`, `smoker`, and `region`.
+How is the amount spent on healthcare related to age, sex, BMI, number of children, smoking status, and region of the United States you live in? This study is for those setting health insurance pricing so that they can better understand the effect of these factors on the amount of health insurance a policyholder will need. Understanding these relationships can help insurance companies make more informed decisions when determining insurance premiums and help policyholders identify factors associated with higher healthcare costs. The data comes from the `insurance.csv` dataset, originally published in Brett Lantz’s Machine Learning with R and available through Kaggle. The observational unit is one individual, with a total of 1,338 individuals and seven variables. The response variable is `charges`, which represents the total annual healthcare charges for each individual. The six candidate predictors are `age`, `sex`, `bmi`, `children`, `smoker`, and `region`.
 
 We expect smoking status to be one of the strongest predictors of healthcare charges, with age and BMI also likely to have important associations. Identifying these relationships may help insurance companies better understand healthcare costs when setting premiums and help policyholders recognize factors associated with higher insurance expenses. However, an important limitation is that the dataset is observational and provides limited information about its original data collection process. Therefore, we can identify associations between these variables and healthcare charges, but we cannot conclude that any of these factors directly cause healthcare costs to increase or decrease.
 
 ## What the baseline shows
 
-The data is fairly linear, so we will fit a linear baseline model with all of our predictors. <-- is this point necessary
 **Describe and justify a simple course-based baseline regression model. Interpret the result that best establishes the rest of the story, including its direction, magnitude, scale, and uncertainty. Explain one limitation or unresolved pattern that motivates deeper analysis.**
+
+We are interested in predicting healthcare costs for individuals. To start our analysis, we fit a baseline modell with all predictors so that we can analyze which predictors are most important in predicting healthcare costs.
 
 ```{r}
 # Load packages and data, document preparation, and fit the baseline.
 library(tidyverse)
 library(vroom)
+
 # insurance.csv is from
 # https://www.kaggle.com/datasets/d3lhomi10/medical-cost-personal-dataset
+
 insurance_data <- vroom("insurance.csv") %>% 
   mutate(across(c(sex, smoker, region), as.factor))
+
 insurance_fit <- lm(charges ~ ., data = insurance_data)
+
 summary(insurance_fit)
 ```
 
@@ -83,7 +88,7 @@ ggplot(insurance_data, aes(x = age, y = charges)) +
     )
 ```
 
-It is clear from these plots that healthcare charges increase with age, and that smokers generally spend more per year for healthcare. BMI doesn't seem to have as much of an effect as expected, however it seems to have an interaction with smoking status. Healthcare costs seem to stay mostly the same as BMI increases except for the group of individuals who are smokers and obese. Smokers in the normal and overweight BMI categories seem to be charged about $15000 more per year across the age levels recorded, but obese smokers are charged about $35000 more on average across all age levels. 
+We can tell from these plots that healthcare charges tend to increase with age, and that smokers generally spend more per year for healthcare. BMI doesn't seem to have as much of an effect as expected; however, it seems to have an interaction with smoking status. Healthcare costs seem to stay mostly the same as BMI increases except for the group of individuals who are smokers and obese. Smokers in the normal and overweight BMI categories seem to be charged about $15000 more per year across the age levels recorded, but obese smokers are charged about $35000 more on average across all age levels. 
 
 ## Going beyond the baseline
 
@@ -95,6 +100,7 @@ It is clear from these plots that healthcare charges increase with age, and that
 
 ```{r}
 set.seed(57034871)
+
 library(bestglm)
 library(glmnet)
 
@@ -104,11 +110,9 @@ y <- insurance_data$charges
 
 # Fit a lasso model
 ins_mod_lasso <- cv.glmnet(x, y, family = "gaussian", alpha = 1)
-coef(ins_mod_lasso)
 
 # Fit a ridge model
 ins_mod_ridge <- cv.glmnet(x, y, family = "gaussian", alpha = 0)
-coef(ins_mod_ridge)
 
 ins_mod_bestaic <- insurance_data %>%
   select(-bmi_group) %>%
@@ -234,10 +238,10 @@ ggplot(cv_results, aes(x = model, y = rmse, fill = model)) +
 ```
 
 
-### Replace with another question or finding: What model has the best predictive performance?
+### Replace with another question or finding: Does adding an interaction between smoking status and BMI to these models improve predictive performance?
 
 **Present a method from a different family and its most useful evidence. Combine this with the preceding subsection if that creates a clearer story.**
-Which predictors matter most to prediction?
+
 ```{r}
 # i didnt get started on this part yet, the code i tried wasnt working so i
 # commented it out see below. This should do pretty much the same thing as the
@@ -354,7 +358,6 @@ importance_results <- map2_dfr(
   }
 )
 
-
 importance_summary <- importance_results %>%
   group_by(variable) %>%
   summarize(
@@ -365,11 +368,6 @@ importance_summary <- importance_results %>%
   ) %>%
   arrange(desc(mean_importance))
 
-importance_summary %>% knitr::kable(digits = 3)
-```
-
-
-```{r}
 ggplot(
   importance_summary,
   aes(
