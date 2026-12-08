@@ -22,7 +22,7 @@ We expect smoking status to be one of the strongest predictors of healthcare cha
 
 ## What the baseline shows
 
-The data is fairly linear, so we will fit a linear baseline model with all of our predictors. 
+The data is fairly linear, so we will fit a linear baseline model with all of our predictors. <-- is this point necessary
 **Describe and justify a simple course-based baseline regression model. Interpret the result that best establishes the rest of the story, including its direction, magnitude, scale, and uncertainty. Explain one limitation or unresolved pattern that motivates deeper analysis.**
 
 ```{r}
@@ -39,8 +39,8 @@ summary(insurance_fit)
 
 ```{r}
 # Show a primary figure or table only if it helps answer the question.
-ggplot(data = insurance_data, aes(x = age, y = charges, color = smoker)) + 
-  geom_point()
+# ggplot(data = insurance_data, aes(x = age, y = charges, color = smoker)) + 
+#   geom_point()
 
 
 insurance_data$bmi_group <- as.factor(cut(
@@ -89,28 +89,165 @@ It is clear from these plots that healthcare charges increase with age, and that
 
 **Use two STAT 330 method families. Give each part a descriptive heading that states the question or finding, not an assignment label. Explain why you chose each method, how you checked it, and what it adds to the answer.**
 
-### Replace with a question or finding
+### Replace with a question or finding: What model has the best predictive performance using cross-validated RMSE?
 
 **Present one method and its most useful evidence.**
 
 ```{r}
-# fit a model with interactions
+set.seed(57034871)
+library(bestglm)
+library(glmnet)
+
+# Make a model matrix and remove the intercept column
+x <- model.matrix(charges ~ . - bmi_group, data = insurance_data)[, -1]
+y <- insurance_data$charges
+
+# Fit a lasso model
+ins_mod_lasso <- cv.glmnet(x, y, family = "gaussian", alpha = 1)
+coef(ins_mod_lasso)
+
+# Fit a ridge model
+ins_mod_ridge <- cv.glmnet(x, y, family = "gaussian", alpha = 0)
+coef(ins_mod_ridge)
+
+ins_mod_bestaic <- insurance_data %>%
+  select(-bmi_group) %>%
+  as.data.frame() %>%
+  bestglm(IC = "AIC", TopModels = 5)
+
+ins_mod_bestbic <- insurance_data %>%
+  select(-bmi_group) %>%
+  as.data.frame() %>%
+  bestglm(IC = "BIC", TopModels = 5)
+
+k <- 10
+repeats <- 10
+
+cv_table <- map_dfr(1:repeats, function(r) {
+
+  # Split data at each repeat
+  insurance_aug <- insurance_data %>%
+    mutate(fold = sample(rep(1:k, length.out = n())))
+
+  fold_results <- map_dfr(1:k, function(f) {
+
+    train <- insurance_aug %>% filter(fold != f)
+    test  <- insurance_aug %>% filter(fold == f)
+
+    # Best subsets AIC
+    train_aic <- train %>%
+      select(-fold, -bmi_group) %>%
+      as.data.frame()
+
+    fit_aic <- bestglm(
+      Xy = train_aic,
+      IC = "AIC"
+    )
+
+    pred_aic <- predict(fit_aic$BestModel, newdata = test)
+
+    # Best subsets BIC
+    fit_bic <- bestglm(
+      Xy = train_aic,
+      IC = "BIC"
+    )
+
+    pred_bic <- predict(fit_bic$BestModel, newdata = test)
+
+    # Create model matrices for glmnet
+    x_train <- model.matrix(
+      charges ~ . - bmi_group - fold,
+      data = train
+    )[, -1]
+
+    x_test <- model.matrix(
+      charges ~ . - bmi_group - fold,
+      data = test
+    )[, -1]
+
+    y_train <- train$charges
+    y_test <- test$charges
+
+    # LASSO
+    fit_lasso <- cv.glmnet(
+      x_train, y_train,
+      alpha = 1,
+      family = "gaussian"
+    )
+
+    pred_lasso <- predict(
+      fit_lasso, newx = x_test, s = "lambda.min"
+    )
+
+    # Ridge
+    fit_ridge <- cv.glmnet(
+      x_train, y_train,
+      alpha = 0,
+      family = "gaussian"
+    )
+
+    pred_ridge <- predict(
+      fit_ridge, newx = x_test, s = "lambda.min"
+    )
+
+    tibble(
+      repetition = r,
+      fold = f,
+      AIC = sqrt(mean((y_test - pred_aic)^2)),
+      BIC = sqrt(mean((y_test - pred_bic)^2)),
+      LASSO = sqrt(mean((y_test - pred_lasso)^2)),
+      Ridge = sqrt(mean((y_test - pred_ridge)^2))
+    )
+  })
+})
+
+cv_results <- cv_table %>%
+  group_by(repetition) %>%
+  summarise(
+    AIC = mean(AIC),
+    BIC = mean(BIC),
+    LASSO = mean(LASSO),
+    Ridge = mean(Ridge)
+  ) %>%
+  pivot_longer(
+    cols = -repetition,
+    names_to = "model",
+    values_to = "rmse"
+  ) # %>%
+  # group_by(model) %>%
+  # summarise(
+  #   mean_rmse = mean(rmse),
+  #   sd_rmse = sd(rmse)
+  # )
+
+# Instead of summarizing the model using its mean and standard deviation, I 
+# thought a boxplot would give a better visualization.
+
+ggplot(cv_results, aes(x = model, y = rmse, fill = model)) +
+  geom_boxplot() +
+  labs(
+    x = "Model",
+    y = "Average RMSE ($)",
+    title = "Average RMSE using 10-fold CV across 10 repetitions"
+  )
+
 ```
 
 
-### Replace with another question or finding
+### Replace with another question or finding: What model has the best predictive performance?
 
 **Present a method from a different family and its most useful evidence. Combine this with the preceding subsection if that creates a clearer story.**
 Which predictors matter most to prediction?
 ```{r}
-library(glmnet)
-# make a model matrix and remove the intercept column
-x <- model.matrix(charges ~ . - bmi_group, data = insurance_data)[, -1]
-y <- insurance_data$charges
-
-# do a lasso regression (alpha = 1)
-lasso <- cv.glmnet(x, y, family = "gaussian", alpha = 1)
-coef(lasso)
+# i didnt get started on this part yet, the code i tried wasnt working so i
+# commented it out see below. This should do pretty much the same thing as the
+# other bit except do everything with the interaction term
+3+3
+# ins_int_mod <- lm(
+#   update(formula(best_aic$BestModel), . ~ . + age:bmi),
+#   data = insurance_data
+# )
+# summary(ins_int_mod)
 ```
 
 **** This should flow nicely into the AI extension
@@ -220,7 +357,7 @@ importance_results <- map2_dfr(
 
 importance_summary <- importance_results %>%
   group_by(variable) %>%
-  summarise(
+  summarize(
     mean_importance = mean(importance),
     sd_importance = sd(importance),
     median_importance = median(importance),
@@ -228,81 +365,9 @@ importance_summary <- importance_results %>%
   ) %>%
   arrange(desc(mean_importance))
 
-importance_summary
+importance_summary %>% knitr::kable(digits = 3)
 ```
 
-```{r}
-#| eval: false
-#| echo: false
-#| message: false
-# I think these checks aren't what they meant by independent checks. Let's just comment it out for now and we can bring it back if this was correct. 
-
-
-# check 1
-
-first_split <- folds$splits[[1]]
-
-train_check <- analysis(first_split)
-test_check <- assessment(first_split)
-
-check_model <- lm(
-  charges ~ age + sex + bmi +
-    children + smoker + region,
-  data = train_check
-)
-
-check_predictions <- predict(
-  check_model,
-  newdata = test_check
-)
-
-# Method 1: yardstick
-rmse_package <- rmse_vec(
-  truth = test_check$charges,
-  estimate = check_predictions
-)
-
-# Method 2: manual calculation
-rmse_manual <- sqrt(
-  mean(
-    (test_check$charges -
-       check_predictions)^2
-  )
-)
-
-rmse_package
-rmse_manual
-
-all.equal(rmse_package, rmse_manual)
-
-# check 2
-
-model_without_smoker <- lm(
-  charges ~ age + sex + bmi +
-    children + region,
-  data = train_check
-)
-
-predictions_without_smoker <- predict(
-  model_without_smoker,
-  newdata = test_check
-)
-
-rmse_without_smoker <- rmse_vec(
-  truth = test_check$charges,
-  estimate = predictions_without_smoker
-)
-
-rmse_full_model <- rmse_vec(
-  truth = test_check$charges,
-  estimate = check_predictions
-)
-
-rmse_full_model
-rmse_without_smoker
-```
-
-Final Visualization
 
 ```{r}
 ggplot(
@@ -328,6 +393,8 @@ Details are in the [AI-use record](ai-use.qmd).
 ## What this means
 
 **Answer the research question directly. Distinguish statistical evidence from practical importance, state the most consequential limitations, and suggest one sensible next step. Avoid causal claims unless the study design supports them.**
+
+
 
 ## Data and code
 
