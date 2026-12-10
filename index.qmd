@@ -4,29 +4,25 @@ subtitle: "How do health factors affect health insurance pricing?"
 author: "Benjamin Bagley, Mason Keep, and Brian Taylor"
 date: last-modified
 description: "A multiple linear regression approach to analyzing factors affecting health insurance costs for individuals."
+execute:
+  warning: false
 ---
 
 **Narrative word count:** Replace with a number from 750 to 1,000.
 
-::: {.callout-tip}
-This template suggests one way to tell the story. You may rename, combine, or reorder headings and add, remove, or move code chunks. Use plots, tables, selected model output, and prose in whatever combination best communicates your evidence. Keep every required part easy to find, use no more than four primary figures or tables, and delete this note and all bold prompts before submitting.
-:::
-
 ## The question
 
-**In one or two short paragraphs, introduce the setting, audience, focused research question, data source, observational unit, response, important predictors, and one important data limitation. Lead with what makes the question worth answering.**
+How is the amount spent on healthcare related to age, sex, BMI, number of children, smoking status, and region of the United States you live in? This study could be used for those setting health insurance pricing so that they can better understand the effect of these factors on the amount of health insurance a policyholder will need. The data come from the `insurance.csv` dataset, originally published in Brett Lantz’s Machine Learning with R and available through Kaggle. The observational unit is one individual, with a total of 1,338 individuals and seven variables. The response variable is `charges`, which represents the total annual healthcare charges for each individual. The six candidate predictors are `age`, `sex`, `bmi`, `children`, `smoker`, and `region`.
 
-How is the amount spent on healthcare related to age, sex, BMI, number of children, smoking status, and region of the United States you live in? This study is for those setting health insurance pricing so that they can better understand the effect of these factors on the amount of health insurance a policyholder will need. Understanding these relationships can help insurance companies make more informed decisions when determining insurance premiums and help policyholders identify factors associated with higher healthcare costs. The data comes from the `insurance.csv` dataset, originally published in Brett Lantz’s Machine Learning with R and available through Kaggle. The observational unit is one individual, with a total of 1,338 individuals and seven variables. The response variable is `charges`, which represents the total annual healthcare charges for each individual. The six candidate predictors are `age`, `sex`, `bmi`, `children`, `smoker`, and `region`.
-
-We expect smoking status to be one of the strongest predictors of healthcare charges, with age and BMI also likely to have important associations. Identifying these relationships may help insurance companies better understand healthcare costs when setting premiums and help policyholders recognize factors associated with higher insurance expenses. However, an important limitation is that the dataset is observational and provides limited information about its original data collection process. Therefore, we can identify associations between these variables and healthcare charges, but we cannot conclude that any of these factors directly cause healthcare costs to increase or decrease.
+We expect smoking status to be one of the strongest predictors of healthcare charges, with age and BMI also likely to have important associations. However, an important limitation is that the dataset is observational and provides limited information about its original data collection process. Therefore, we can identify associations between these variables and healthcare charges, but we cannot conclude that any of these factors directly cause healthcare costs to increase or decrease.
 
 ## What the baseline shows
 
-**Describe and justify a simple course-based baseline regression model. Interpret the result that best establishes the rest of the story, including its direction, magnitude, scale, and uncertainty. Explain one limitation or unresolved pattern that motivates deeper analysis.**
-
-We are interested in predicting healthcare costs for individuals. To start our analysis, we fit a baseline modell with all predictors so that we can analyze which predictors are most important in predicting healthcare costs.
+To start our analysis, we fit a baseline model with all predictors.
 
 ```{r}
+#| message: false
+#| output: false
 # Load packages and data, document preparation, and fit the baseline.
 library(tidyverse)
 library(vroom)
@@ -37,39 +33,27 @@ library(vroom)
 insurance_data <- vroom("insurance.csv") %>% 
   mutate(across(c(sex, smoker, region), as.factor))
 
-insurance_fit <- lm(charges ~ ., data = insurance_data)
-
+# Fit a baseline model with all the factors
+insurance_fit <- lm(charges ~ ., data = insurance_data) 
 summary(insurance_fit)
 ```
 
 ```{r}
-# Show a primary figure or table only if it helps answer the question.
-# ggplot(data = insurance_data, aes(x = age, y = charges, color = smoker)) + 
-#   geom_point()
-
-
+# Break BMI into 3 groups for easier exploratory analysis
 insurance_data$bmi_group <- as.factor(cut(
   insurance_data$bmi,
   breaks = c(0, 25, 30, Inf),
   labels = c("Normal", "Overweight", "Obese")
 ))
 
-# A graph that explains the possible difference
-# ggplot(insurance_data, aes(age, charges, color = bmi_group)) +
-#   facet_wrap(~ smoker) +
-#   geom_point(alpha = 0.6)
-
-# This graph does the same as the one above, but splits the data based on BMI
-# group and smoker-status. We can see a clearer trend, but there are still
-# many individuals who have insurance charges above the line of best fit. It 
-# seems like all of the obese smokers belong to the group above the rest of the 
-# individuals, but that doesn't explain all of the individuals above the line of 
-# best fit who are nonsmokers.
-
+# Make 6 plots, splitting insurance charges by smoking status and BMI group. 
+# 2 levels of smoking status and 3 BMI groups gives 6 groups. Facet wrap them to
+# appear in one graphic on the same scales. Each plot shows charges on the y 
+# axis and age on the x axis.
 ggplot(insurance_data, aes(x = age, y = charges)) +
-    geom_point(alpha = 0.4) +
-    geom_smooth(method = "lm", se = FALSE) +
-    facet_grid(
+    geom_point(alpha = 0.4) + # scatterplots
+    geom_smooth(method = "lm", se = FALSE) + # trend lines
+    facet_grid( # facet wrapping
         rows = vars(smoker),
         cols = vars(bmi_group),
         labeller = labeller(
@@ -88,18 +72,14 @@ ggplot(insurance_data, aes(x = age, y = charges)) +
     )
 ```
 
-We can tell from these plots that healthcare charges tend to increase with age, and that smokers generally spend more per year for healthcare. BMI doesn't seem to have as much of an effect as expected; however, it seems to have an interaction with smoking status. Healthcare costs seem to stay mostly the same as BMI increases except for the group of individuals who are smokers and obese. Smokers in the normal and overweight BMI categories seem to be charged about $15000 more per year across the age levels recorded, but obese smokers are charged about $35000 more on average across all age levels. 
+We can tell from these plots that healthcare charges tend to increase with age, and that smokers generally spend more per year for healthcare. BMI doesn't seem to have as much of an effect as expected; however, it seems to have an interaction with smoking status. Smokers in the normal and overweight BMI categories seem to be charged about \$15000 more per year across the age levels recorded, but obese smokers are charged about \$35000 more on average across all age levels. 
 
 ## Going beyond the baseline
+### What model has the best predictive performance using cross-validated RMSE?
 
-**Use two STAT 330 method families. Give each part a descriptive heading that states the question or finding, not an assignment label. Explain why you chose each method, how you checked it, and what it adds to the answer.**
-
-### Replace with a question or finding: What model has the best predictive performance using cross-validated RMSE?
-
-**Present one method and its most useful evidence.**
 
 ```{r}
-set.seed(57034871)
+set.seed(57034871) # reproducibility
 
 library(bestglm)
 library(glmnet)
@@ -114,26 +94,28 @@ ins_mod_lasso <- cv.glmnet(x, y, family = "gaussian", alpha = 1)
 # Fit a ridge model
 ins_mod_ridge <- cv.glmnet(x, y, family = "gaussian", alpha = 0)
 
+# Fit an AIC best-subsets selected model
 ins_mod_bestaic <- insurance_data %>%
   select(-bmi_group) %>%
   as.data.frame() %>%
   bestglm(IC = "AIC", TopModels = 5)
 
+# Fit a BIC best-subsets selected model
 ins_mod_bestbic <- insurance_data %>%
   select(-bmi_group) %>%
   as.data.frame() %>%
   bestglm(IC = "BIC", TopModels = 5)
 
-k <- 10
-repeats <- 10
+k <- 10 # number of folds
+repeats <- 10 # number of repetitions in cross validation
 
-cv_table <- map_dfr(1:repeats, function(r) {
+cv_table <- map_dfr(1:repeats, function(r) { 
 
   # Split data at each repeat
   insurance_aug <- insurance_data %>%
     mutate(fold = sample(rep(1:k, length.out = n())))
 
-  fold_results <- map_dfr(1:k, function(f) {
+  fold_results <- map_dfr(1:k, function(f) { 
 
     train <- insurance_aug %>% filter(fold != f)
     test  <- insurance_aug %>% filter(fold == f)
@@ -205,10 +187,10 @@ cv_table <- map_dfr(1:repeats, function(r) {
   })
 })
 
-cv_results <- cv_table %>%
+cv_results <- cv_table %>% # summarize results in a table
   group_by(repetition) %>%
   summarise(
-    AIC = mean(AIC),
+    AIC = mean(AIC), # mean of RMSE values
     BIC = mean(BIC),
     LASSO = mean(LASSO),
     Ridge = mean(Ridge)
@@ -217,16 +199,9 @@ cv_results <- cv_table %>%
     cols = -repetition,
     names_to = "model",
     values_to = "rmse"
-  ) # %>%
-  # group_by(model) %>%
-  # summarise(
-  #   mean_rmse = mean(rmse),
-  #   sd_rmse = sd(rmse)
-  # )
+  ) 
 
-# Instead of summarizing the model using its mean and standard deviation, I 
-# thought a boxplot would give a better visualization.
-
+# boxplot visualization
 ggplot(cv_results, aes(x = model, y = rmse, fill = model)) +
   geom_boxplot() +
   labs(
@@ -239,10 +214,9 @@ ggplot(cv_results, aes(x = model, y = rmse, fill = model)) +
 
 
 ### Does adding an interaction between smoking status and BMI to these models improve predictive performance?
-
-**Present a method from a different family and its most useful evidence. Combine this with the preceding subsection if that creates a clearer story.**
-
 ```{r}
+#| message: false
+#| output: false
 # create model to work through the same cross validations, but with the 
 # interaction term
 ins_int_mod <- lm(data = insurance_data, charges ~ smoker * bmi + . - bmi_group)
@@ -355,18 +329,23 @@ cvs_results <- cv_int_table %>%
       "AIC_int", "BIC_int", "LASSO_int", "Ridge_int"
     ))
   ) %>%
-  separate("model", into = c("model", "interaction"), sep = "_") %>%
-  replace_na(list(interaction = "no"))
+  separate("model", into = c("model", "interaction"), sep = "_") %>% 
+  replace_na(list(interaction = "no")) # make a new interaction column
 
+# box plot visualization, the models with interaction on the left, models 
+# without on the right
 ggplot(cvs_results, aes(x = model, y = rmse, fill = model)) +
   geom_boxplot() +
   facet_grid(.~interaction, labeller = labeller(
-    interaction = c(no = "No interaction term", int = "Including interaction term")
+    interaction = c(
+      no = "No interaction term", 
+      int = "Including interaction term")
   )) +
   labs(
     x = "Model",
     y = "Average RMSE ($)",
-    title = "Average RMSE using 10-fold CV across 10 repetitions \nBaseline model compared with bmi:smoking interaction model"
+    title = "Average RMSE using 10-fold CV across 10 repetitions 
+    \bBaseline model compared with bmi:smoking interaction model"
   ) + 
   theme(axis.text.x = element_text(angle = 30, hjust = 1))
 
@@ -377,7 +356,7 @@ This plot clearly shows that each model selection method decreases median cross-
 
 ## A new direction with AI
 
-We want to decide which predictors impact the predictions of healthcare charges the most. We are going to use ask AI about the best way to make this comparison. It returned a method of ranking each predictor and assigning them levels of importance by randomly permuting each variable and checking to see how much the cross validated RMSE changes. This procedure will extend what our LASSO regression found, by hopefully confirming which the most important variables are, but also by giving each predictor a measure of importance in the same units. This will show us how strongly each of our predictors is related to healthcare charges. To check this work, we will also fit a BIC best-subsets model because it should select the same predictors if they are truly the most important. We will also compare the $R^2$ values for the full baseline model to the $R^2$ from models with all of the predictors except one. If the variables found to be the most important by the AI's simulation are truly the most important, then the drop in $R^2$ should be the largest for the most important predictors. 
+We want to decide which predictors impact the predictions of healthcare charges the most. We are going to use ask AI about the best way to make this comparison. It returned a method of ranking each predictor and assigning them levels of importance by randomly permuting each variable and checking to see how much the cross validated RMSE changes. This will show us how strongly each of our predictors is related to healthcare charges in the same units. To check this work, we will also fit a BIC best-subsets model because it should select the same predictors if they are truly the most important. We will also compare the $R^2$ values for the full baseline model to the $R^2$ from models with all of the predictors except one. If the variables found to be the most important by the AI's simulation are truly the most important, then the drop in $R^2$ should be the largest for the most important predictors. 
 
 
 ```{r}
@@ -437,12 +416,13 @@ importance_results <- map2_dfr(
     )
 
     # Shuffle each predictor independently
-    map_dfr(
-      predictors,
+    map_dfr( 
+      predictors, # repeat for each predictor
 
       function(variable) {
-
-        shuffled_rmse <- replicate(
+        # return a row of a table with fold, repeat_id, variable, original_rmse, 
+        # permutation, shuffled_rmse, and importance
+        shuffled_rmse <- replicate( 
           n_permutations,
 
           {
@@ -477,7 +457,7 @@ importance_results <- map2_dfr(
   }
 )
 
-importance_summary <- importance_results %>%
+importance_summary <- importance_results %>% # summarize results of sim in table
   group_by(variable) %>%
   summarize(
     mean_importance = mean(importance),
@@ -487,6 +467,7 @@ importance_summary <- importance_results %>%
   ) %>%
   arrange(desc(mean_importance))
 
+# make a bar chart visualiztion
 ggplot(
   importance_summary,
   aes(
