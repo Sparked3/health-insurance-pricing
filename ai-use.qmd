@@ -96,3 +96,5 @@ One limitation that remains is that that correlation does not mean causation. We
 ## Other AI use, if any
 
 We used AI to proofread. We also used it to debug code and understand errors in it. We also used it to help with the coding where appropriate, i.e. remembering how to code a lasso regression in R, how to make plots look nicer, etc. 
+
+We used AI to help figure out ggplot formatting. 

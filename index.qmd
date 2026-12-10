@@ -238,23 +238,142 @@ ggplot(cv_results, aes(x = model, y = rmse, fill = model)) +
 ```
 
 
-### Replace with another question or finding: Does adding an interaction between smoking status and BMI to these models improve predictive performance?
+### Does adding an interaction between smoking status and BMI to these models improve predictive performance?
 
 **Present a method from a different family and its most useful evidence. Combine this with the preceding subsection if that creates a clearer story.**
 
 ```{r}
-# i didnt get started on this part yet, the code i tried wasnt working so i
-# commented it out see below. This should do pretty much the same thing as the
-# other bit except do everything with the interaction term
-3+3
-# ins_int_mod <- lm(
-#   update(formula(best_aic$BestModel), . ~ . + age:bmi),
-#   data = insurance_data
-# )
-# summary(ins_int_mod)
+# create model to work through the same cross validations, but with the 
+# interaction term
+ins_int_mod <- lm(data = insurance_data, charges ~ smoker * bmi + . - bmi_group)
+
+# partial F test to see if interaction term adds significantly
+(anova(ins_int_mod, insurance_fit) |> broom::tidy() |> pull(statistic))[2]
+(anova(ins_int_mod, insurance_fit) |> broom::tidy() |> pull(p.value))[2]
+
+# run the same cross validatation as before
+insurance_int_data <- insurance_data |> 
+  mutate(smoker_bmi = as.integer(smoker == "yes") * bmi) |> 
+  select(-charges, charges)
+
+cv_int_table <- map_dfr(1:repeats, function(r) {
+
+  # Split data at each repeat
+  insurance_int_aug <- insurance_int_data %>%
+    mutate(fold = sample(rep(1:k, length.out = n())))
+
+  fold_results <- map_dfr(1:k, function(f) {
+
+    train <- insurance_int_aug %>% filter(fold != f)
+    test  <- insurance_int_aug %>% filter(fold == f)
+
+    # Best subsets AIC
+    train_aic <- train %>%
+      select(-fold, -bmi_group) %>%
+      as.data.frame()
+
+    fit_aic <- bestglm(
+      Xy = train_aic,
+      IC = "AIC"
+    )
+
+    pred_aic <- predict(fit_aic$BestModel, newdata = test)
+
+    # Best subsets BIC
+    fit_bic <- bestglm(
+      Xy = train_aic,
+      IC = "BIC"
+    )
+
+    pred_bic <- predict(fit_bic$BestModel, newdata = test)
+
+    # Create model matrices for glmnet
+    x_train <- model.matrix(
+      charges ~ . - bmi_group - fold,
+      data = train
+    )[, -1]
+
+    x_test <- model.matrix(
+      charges ~ . - bmi_group - fold,
+      data = test
+    )[, -1]
+
+    y_train <- train$charges
+    y_test <- test$charges
+
+    # LASSO
+    fit_lasso <- cv.glmnet(
+      x_train, y_train,
+      alpha = 1,
+      family = "gaussian"
+    )
+
+    pred_lasso <- predict(
+      fit_lasso, newx = x_test, s = "lambda.min"
+    )
+
+    # Ridge
+    fit_ridge <- cv.glmnet(
+      x_train, y_train,
+      alpha = 0,
+      family = "gaussian"
+    )
+
+    pred_ridge <- predict(
+      fit_ridge, newx = x_test, s = "lambda.min"
+    )
+
+    tibble(
+      repetition = r,
+      fold = f,
+      AIC = sqrt(mean((y_test - pred_aic)^2)),
+      BIC = sqrt(mean((y_test - pred_bic)^2)),
+      LASSO = sqrt(mean((y_test - pred_lasso)^2)),
+      Ridge = sqrt(mean((y_test - pred_ridge)^2))
+    )
+  })
+})
+
+# summarize results into a tibble with repetition, model, and rmse columns
+cvs_results <- cv_int_table %>% 
+  group_by(repetition) %>%
+  summarise(
+    AIC_int = mean(AIC),
+    BIC_int = mean(BIC),
+    LASSO_int = mean(LASSO),
+    Ridge_int = mean(Ridge)
+  ) %>%
+  pivot_longer(
+    cols = -repetition,
+    names_to = "model",
+    values_to = "rmse"
+  ) %>%
+  bind_rows(cv_results) %>% # attach the results from the cv without interaction
+  mutate(
+    model = factor(model, c(
+      "AIC", "BIC", "LASSO", "Ridge",
+      "AIC_int", "BIC_int", "LASSO_int", "Ridge_int"
+    ))
+  ) %>%
+  separate("model", into = c("model", "interaction"), sep = "_") %>%
+  replace_na(list(interaction = "no"))
+
+ggplot(cvs_results, aes(x = model, y = rmse, fill = model)) +
+  geom_boxplot() +
+  facet_grid(.~interaction, labeller = labeller(
+    interaction = c(no = "No interaction term", int = "Including interaction term")
+  )) +
+  labs(
+    x = "Model",
+    y = "Average RMSE ($)",
+    title = "Average RMSE using 10-fold CV across 10 repetitions \nBaseline model compared with bmi:smoking interaction model"
+  ) + 
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+
+
 ```
 
-**** This should flow nicely into the AI extension
+This plot clearly shows that each model selection method decreases median cross-validated RMSE when including the interaction term. This is supported by a partial F test on a model with the interaction term and a model without the interaction term which returned a test statistic of 751.352 on 1329 degrees of freedom (p < .0001). The difference in RMSE decrease between AIC, BIC, and LASSO is negligible, but there was a much smaller decrease in average CV RMSE under a Ridge model. Perhaps, this is because a Ridge regression model cannot remove coefficients, but can only shrink them all towards 0, while best-subsets and LASSO do remove predictors from the model. This is more evidence that all of the predictors in this model do not have an equal impact on the response, and it would be nice to be able to compare how important they are. We can't compare the magnitude of test statistics or p values for different predictors because p values from t- or partial F-tests aren't meant to be compared to each other directly. To make an apples-to-apples comparison, we have to fit models with randomly permuted data, which AI will help us to do. 
 
 ## A new direction with AI
 
