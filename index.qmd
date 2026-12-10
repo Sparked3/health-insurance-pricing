@@ -6,7 +6,7 @@ date: last-modified
 description: "A multiple linear regression approach to analyzing factors affecting health insurance costs for individuals."
 ---
 
-**Narrative word count:** 876
+**Narrative word count:** 950
 
 ## The question
 
@@ -32,9 +32,14 @@ insurance_data <- vroom("insurance.csv") %>%
 # Fit a baseline model with all the factors
 insurance_fit <- lm(charges ~ ., data = insurance_data)
 mod_summary <- summary(insurance_fit)
-```
 
-```{r}
+# Check assuptions
+# car::avPlots(insurance_fit)
+# normality_plot1 <- ggplot(data = insurance_data, aes(x = insurance_fit$residuals)) +
+#   geom_histogram()
+# plot(insurance_fit, which = 2)
+# plot(insurance_fit, which = 3)
+
 # Break BMI into 3 groups for exploratory analysis
 insurance_data$bmi_group <- as.factor(cut(
   insurance_data$bmi,
@@ -68,13 +73,15 @@ ggplot(insurance_data, aes(x = age, y = charges)) +
     )
 ```
 
-We can tell from these plots that healthcare charges tend to increase with age, and that smokers generally spend more per year for healthcare. BMI doesn't seem to have as much of an effect as expected; however, it seems to have an interaction with smoking status. Smokers in the normal and overweight BMI categories seem to be charged about \$15000 more per year across the age levels recorded, but obese smokers are charged about \$35000 more on average across all age levels. 
+We can tell from these plots that healthcare charges tend to increase with age, and that smokers generally spend more per year for healthcare. BMI doesn't seem to have as much of an effect as expected; however, it seems to have an interaction with smoking status. Smokers in the normal and overweight BMI categories seem to be charged about \$15000 more per year across the age levels recorded, but obese smokers are charged about \$35000 more on average across all age levels.
+
+We also checked assumptions. We don't have much information on how the data were collected, but they are assumed to be independent. The AV plots don't show any other obvious trends, so the linearity assumption is justified. A histogram of the residuals are unimodal, but the Q-Q plot shows that they are not very normal. A scale-location plot also doesn't have an obvious trend away from equal variance. Overall, the assumptions are reasonably justified. 
 
 ## Going beyond the baseline
 
 ### What model has the best predictive performance using cross-validated RMSE?
 
-We analyze model performance using cross-validated RMSE for models selected using different model selection and metrics (models selected using best subsets with AIC and BIC as selection metric, and models selected using ridge and LASSO shrinkage methods using CV RMSE as the selection metric). 
+We analyze model performance using cross-validated RMSE for models selected using different model selection and metrics (models selected using best subsets with AIC and BIC as selection metric, and models selected using ridge and LASSO shrinkage methods using CV RMSE as the selection metric).
 
 ```{r}
 set.seed(57034871)  # reproducibility
@@ -205,19 +212,26 @@ ggplot(cv_results, aes(x = model, y = rmse, fill = model)) +
   labs(
     x = "Model",
     y = "Average RMSE ($)",
-    title = "Average RMSE using 10-fold CV across 10 repetitions"
+    title = "Average RMSE using 10-fold CV across 100 repetitions"
   )
 
 ```
 
 This plot illustrates that LASSO and best subsets with BIC selected the models that had the best predictive performance. These models had more of a shrinkage compared to best subsets using AIC and ridge regression, which suggests that some of the model predictors may not be associated with healthcare charges and may be causing unnecessary noise. To predict healthcare charges for a new individual in our dataset, it would be advantageous to use our model selected with best subsets using BIC or a LASSO regression model, based on our cross-validation results.
 
-
 ### Does adding an interaction between smoking status and BMI to these models improve predictive performance?
+
 ```{r}
 # create model to work through the same cross validations, but with the 
 # interaction term
 ins_int_mod <- lm(data = insurance_data, charges ~ smoker * bmi + . - bmi_group)
+
+# check assumptions 
+# car::avPlots(ins_int_mod)
+# normality_plot1 <- ggplot(data = insurance_data, aes(x = ins_int_mod$residuals)) +
+#   geom_histogram()
+# plot(ins_int_mod, which = 2)
+# plot(ins_int_mod, which = 3)
 
 # partial F test to see if interaction term adds significantly
 part_f_test_stat <- (anova(ins_int_mod, insurance_fit) |> 
@@ -346,20 +360,18 @@ ggplot(cvs_results, aes(x = model, y = rmse, fill = model)) +
   labs(
     x = "Model",
     y = "Average RMSE ($)",
-    title = "Average RMSE using 10-fold CV across 10 repetitions 
-    \bBaseline model compared with bmi:smoking interaction model"
+    title = "Average RMSE using 10-fold CV across 100 repetitions \bBaseline model compared with bmi:smoking interaction model"
   ) + 
   theme(axis.text.x = element_text(angle = 30, hjust = 1))
 
 
 ```
 
-This plot clearly shows that each model selection method decreases median cross-validated RMSE when including the interaction term. This is supported by a partial F-test on a model with the interaction term and a model without the interaction term which returned a test statistic of 751.352 on 1 and 1329 degrees of freedom (p-value < 0.0001). The difference in the change in RMSE between AIC, BIC, and LASSO is negligible, but there was a much smaller decrease in average CV RMSE under a ridge model. We hypothesize this difference is due to the fact that a ridge regression model cannot remove coefficients, but can only shrink them towards 0, while best-subsets and LASSO do remove predictors from the model. This analysis provides more evidence that each individual predictor in this model does not have an equal impact on the response, and it would be nice to be able to compare how important they are. To make an apples-to-apples comparison, we have to fit models with randomly permuted data, which AI will help us to do. 
+This plot clearly shows that each model selection method decreases median cross-validated RMSE when including the interaction term. This is supported by a partial F-test on a model with the interaction term and a model without the interaction term which returned a test statistic of 751.352 on 1 and 1329 degrees of freedom (p-value \< 0.0001). The difference in the change in RMSE between AIC, BIC, and LASSO is negligible, but there was a much smaller decrease in average CV RMSE under a ridge model. We hypothesize this difference is due to the fact that a ridge regression model cannot remove coefficients, but can only shrink them towards 0, while best-subsets and LASSO do remove predictors from the model. This analysis provides more evidence that each individual predictor in this model does not have an equal impact on the response, and it would be nice to be able to compare how important they are. To make an apples-to-apples comparison, we have to fit models with randomly permuted data, which AI will help us to do.
 
 ## A new direction with AI
 
-We want to decide which predictors impact the predictions of healthcare charges the most. We are going to use ask AI about the best way to make this comparison. It returned a method of ranking each predictor and assigning them levels of importance by randomly permuting each variable and checking to see how much the cross validated RMSE changes. This will show us how strongly each of our predictors is related to healthcare charges in the same units. To check this work, we will also fit a BIC best-subsets model because it should select the same predictors if they are truly the most important. We will also compare the $R^2$ values for the full baseline model to the $R^2$ from models with all of the predictors except one. If the variables found to be the most important by the AI's simulation are truly the most important, then the drop in $R^2$ should be the largest for the most important predictors. 
-
+We want to decide which predictors impact the predictions of healthcare charges the most. We are going to use ask AI about the best way to make this comparison. It returned a method of ranking each predictor and assigning them levels of importance by randomly permuting each variable and checking to see how much the cross validated RMSE changes. This will show us how strongly each of our predictors is related to healthcare charges in the same units. To check this work, we will also fit a BIC best-subsets model because it should select the same predictors if they are truly the most important. We will also compare the $R^2$ values for the full baseline model to the $R^2$ from models with all of the predictors except one. If the variables found to be the most important by the AI's simulation are truly the most important, then the drop in $R^2$ should be the largest for the most important predictors.
 
 ```{r}
 # Implement the verified extension or show its most useful result.
@@ -491,11 +503,10 @@ Details are in the [AI-use record](ai-use.qmd).
 
 ## What this means
 
-What we found in our analysis is that the three categories that most influenced the amount spent on healthcare were smoker status, age, and bmi, in that order. Holding other factors constant, our coefficient for smoker status being yes was an associated $23848.5 increase in money spent on health care. We can see is that there is less data for the smokers in the normal and overweight category which is a limitation to the data set. A next step would be to either collect more data, or see if there is an association between smoking status and bmi status, given that there is an interaction between the two. 
-
+What we found in our analysis is that the three categories that most influenced the amount spent on healthcare were smoker status, age, and bmi, in that order. Holding other factors constant, our coefficient for smoker status being yes was an associated \$23848.5 increase in money spent on health care. We can see is that there is less data for the smokers in the normal and overweight category which is a limitation to the data set. A next step would be to either collect more data, or see if there is an association between smoking status and bmi status, given that there is an interaction between the two.
 
 ## Data and code
 
-- **Data:** https://www.kaggle.com/datasets/mirichoi0218/insurance
-- **Repository:** https://github.com/Sparked3/health-insurance-pricing
+- **Data:** [kaggle.com](https://www.kaggle.com/datasets/mirichoi0218/insurance)
+- **Repository:** [github.com/Sparked3](https://github.com/Sparked3/health-insurance-pricing)
 - [AI-use record](ai-use.qmd)
