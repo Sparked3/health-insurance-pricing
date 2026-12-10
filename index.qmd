@@ -4,8 +4,6 @@ subtitle: "How do health factors affect health insurance pricing?"
 author: "Benjamin Bagley, Mason Keep, and Brian Taylor"
 date: last-modified
 description: "A multiple linear regression approach to analyzing factors affecting health insurance costs for individuals."
-execute:
-  warning: false
 ---
 
 **Narrative word count:** Replace with a number from 750 to 1,000.
@@ -18,11 +16,9 @@ We expect smoking status to be one of the strongest predictors of healthcare cha
 
 ## What the baseline shows
 
-To start our analysis, we fit a baseline model with all predictors.
+We are interested in predicting healthcare costs for individuals. To start our analysis, we fit a baseline model with all predictors.
 
 ```{r}
-#| message: false
-#| output: false
 # Load packages and data, document preparation, and fit the baseline.
 library(tidyverse)
 library(vroom)
@@ -34,12 +30,12 @@ insurance_data <- vroom("insurance.csv") %>%
   mutate(across(c(sex, smoker, region), as.factor))
 
 # Fit a baseline model with all the factors
-insurance_fit <- lm(charges ~ ., data = insurance_data) 
-summary(insurance_fit)
+insurance_fit <- lm(charges ~ ., data = insurance_data)
+mod_summary <- summary(insurance_fit)
 ```
 
 ```{r}
-# Break BMI into 3 groups for easier exploratory analysis
+# Break BMI into 3 groups for exploratory analysis
 insurance_data$bmi_group <- as.factor(cut(
   insurance_data$bmi,
   breaks = c(0, 25, 30, Inf),
@@ -51,9 +47,9 @@ insurance_data$bmi_group <- as.factor(cut(
 # appear in one graphic on the same scales. Each plot shows charges on the y 
 # axis and age on the x axis.
 ggplot(insurance_data, aes(x = age, y = charges)) +
-    geom_point(alpha = 0.4) + # scatterplots
-    geom_smooth(method = "lm", se = FALSE) + # trend lines
-    facet_grid( # facet wrapping
+    geom_point(alpha = 0.4) +  # scatterplots
+    geom_smooth(method = "lm", se = FALSE) +  # trend lines
+    facet_grid(  # facet wrapping
         rows = vars(smoker),
         cols = vars(bmi_group),
         labeller = labeller(
@@ -75,11 +71,13 @@ ggplot(insurance_data, aes(x = age, y = charges)) +
 We can tell from these plots that healthcare charges tend to increase with age, and that smokers generally spend more per year for healthcare. BMI doesn't seem to have as much of an effect as expected; however, it seems to have an interaction with smoking status. Smokers in the normal and overweight BMI categories seem to be charged about \$15000 more per year across the age levels recorded, but obese smokers are charged about \$35000 more on average across all age levels. 
 
 ## Going beyond the baseline
+
 ### What model has the best predictive performance using cross-validated RMSE?
 
+We analyze model performance using cross-validated RMSE for models selected using different model selection and metrics (models selected using best subsets with AIC and BIC as selection metric, and models selected using ridge and LASSO shrinkage methods using CV RMSE as the selection metric). 
 
 ```{r}
-set.seed(57034871) # reproducibility
+set.seed(57034871)  # reproducibility
 
 library(bestglm)
 library(glmnet)
@@ -106,16 +104,16 @@ ins_mod_bestbic <- insurance_data %>%
   as.data.frame() %>%
   bestglm(IC = "BIC", TopModels = 5)
 
-k <- 10 # number of folds
-repeats <- 10 # number of repetitions in cross validation
+k <- 10  # number of folds
+repeats <- 10  # number of repetitions in cross validation
 
-cv_table <- map_dfr(1:repeats, function(r) { 
+cv_table <- map_dfr(1:repeats, function(r) {
 
   # Split data at each repeat
   insurance_aug <- insurance_data %>%
     mutate(fold = sample(rep(1:k, length.out = n())))
 
-  fold_results <- map_dfr(1:k, function(f) { 
+  fold_results <- map_dfr(1:k, function(f) {
 
     train <- insurance_aug %>% filter(fold != f)
     test  <- insurance_aug %>% filter(fold == f)
@@ -187,10 +185,10 @@ cv_table <- map_dfr(1:repeats, function(r) {
   })
 })
 
-cv_results <- cv_table %>% # summarize results in a table
+cv_results <- cv_table %>%  # summarize results in a table
   group_by(repetition) %>%
   summarise(
-    AIC = mean(AIC), # mean of RMSE values
+    AIC = mean(AIC),  # mean of RMSE values
     BIC = mean(BIC),
     LASSO = mean(LASSO),
     Ridge = mean(Ridge)
@@ -212,18 +210,22 @@ ggplot(cv_results, aes(x = model, y = rmse, fill = model)) +
 
 ```
 
+This plot illustrates that LASSO and best subsets with BIC selected the models that had the best predictive performance. These models had more of a shrinkage compared to best subsets using AIC and ridge regression, which suggests that some of the model predictors may not be associated with healthcare charges and may be causing unnecessary noise. To predict healthcare charges for a new individual in our dataset, it would be advantageous to use our model selected with best subsets using BIC or a LASSO regression model, based on our cross-validation results.
+
 
 ### Does adding an interaction between smoking status and BMI to these models improve predictive performance?
 ```{r}
-#| message: false
-#| output: false
 # create model to work through the same cross validations, but with the 
 # interaction term
 ins_int_mod <- lm(data = insurance_data, charges ~ smoker * bmi + . - bmi_group)
 
 # partial F test to see if interaction term adds significantly
-(anova(ins_int_mod, insurance_fit) |> broom::tidy() |> pull(statistic))[2]
-(anova(ins_int_mod, insurance_fit) |> broom::tidy() |> pull(p.value))[2]
+part_f_test_stat <- (anova(ins_int_mod, insurance_fit) |> 
+  broom::tidy() |> 
+  pull(statistic))[2]
+part_f_test_pval <- (anova(ins_int_mod, insurance_fit) |> 
+  broom::tidy() |> 
+  pull(p.value))[2]
 
 # run the same cross validatation as before
 insurance_int_data <- insurance_data |> 
@@ -329,8 +331,8 @@ cvs_results <- cv_int_table %>%
       "AIC_int", "BIC_int", "LASSO_int", "Ridge_int"
     ))
   ) %>%
-  separate("model", into = c("model", "interaction"), sep = "_") %>% 
-  replace_na(list(interaction = "no")) # make a new interaction column
+  separate("model", into = c("model", "interaction"), sep = "_") %>%
+  replace_na(list(interaction = "no"))  # make a new interaction column
 
 # box plot visualization, the models with interaction on the left, models 
 # without on the right
@@ -352,7 +354,7 @@ ggplot(cvs_results, aes(x = model, y = rmse, fill = model)) +
 
 ```
 
-This plot clearly shows that each model selection method decreases median cross-validated RMSE when including the interaction term. This is supported by a partial F test on a model with the interaction term and a model without the interaction term which returned a test statistic of 751.352 on 1329 degrees of freedom (p < .0001). The difference in RMSE decrease between AIC, BIC, and LASSO is negligible, but there was a much smaller decrease in average CV RMSE under a Ridge model. Perhaps, this is because a Ridge regression model cannot remove coefficients, but can only shrink them all towards 0, while best-subsets and LASSO do remove predictors from the model. This is more evidence that all of the predictors in this model do not have an equal impact on the response, and it would be nice to be able to compare how important they are. We can't compare the magnitude of test statistics or p values for different predictors because p values from t- or partial F-tests aren't meant to be compared to each other directly. To make an apples-to-apples comparison, we have to fit models with randomly permuted data, which AI will help us to do. 
+This plot clearly shows that each model selection method decreases median cross-validated RMSE when including the interaction term. This is supported by a partial F-test on a model with the interaction term and a model without the interaction term which returned a test statistic of 751.352 on 1 and 1329 degrees of freedom (p-value < 0.0001). The difference in the change in RMSE between AIC, BIC, and LASSO is negligible, but there was a much smaller decrease in average CV RMSE under a ridge model. We hypothesize this difference is due to the fact that a ridge regression model cannot remove coefficients, but can only shrink them towards 0, while best-subsets and LASSO do remove predictors from the model. This analysis provides more evidence that each individual predictor in this model does not have an equal impact on the response, and it would be nice to be able to compare how important they are. **We can't compare the magnitude of test statistics or p values for different predictors because p values from t- or partial F-tests aren't meant to be compared to each other directly.** To make an apples-to-apples comparison, we have to fit models with randomly permuted data, which AI will help us to do. 
 
 ## A new direction with AI
 
@@ -416,13 +418,13 @@ importance_results <- map2_dfr(
     )
 
     # Shuffle each predictor independently
-    map_dfr( 
-      predictors, # repeat for each predictor
+    map_dfr(
+      predictors,  # repeat for each predictor
 
       function(variable) {
         # return a row of a table with fold, repeat_id, variable, original_rmse, 
         # permutation, shuffled_rmse, and importance
-        shuffled_rmse <- replicate( 
+        shuffled_rmse <- replicate(
           n_permutations,
 
           {
@@ -457,7 +459,7 @@ importance_results <- map2_dfr(
   }
 )
 
-importance_summary <- importance_results %>% # summarize results of sim in table
+importance_summary <- importance_results %>%  # summarize results in a table
   group_by(variable) %>%
   summarize(
     mean_importance = mean(importance),
