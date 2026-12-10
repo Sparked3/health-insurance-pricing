@@ -105,7 +105,7 @@ ins_mod_bestbic <- insurance_data %>%
   bestglm(IC = "BIC", TopModels = 5)
 
 k <- 10  # number of folds
-repeats <- 10  # number of repetitions in cross validation
+repeats <- 100  # number of repetitions in cross validation
 
 cv_table <- map_dfr(1:repeats, function(r) {
 
@@ -499,4 +499,3 @@ What we found in our analysis is that the three categories that most influenced 
 - **Data:** https://www.kaggle.com/datasets/mirichoi0218/insurance
 - **Repository:** https://github.com/Sparked3/health-insurance-pricing
 - [AI-use record](ai-use.qmd)
-- **Other sources:** Cite package documentation, articles, code, and other sources that materially informed the work.
