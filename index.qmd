@@ -469,7 +469,6 @@ importance_summary <- importance_results %>%  # summarize results in a table
   ) %>%
   arrange(desc(mean_importance))
 
-# make a bar chart visualiztion
 ggplot(
   importance_summary,
   aes(
@@ -493,6 +492,13 @@ Details are in the [AI-use record](ai-use.qmd).
 ## What this means
 
 **Answer the research question directly. Distinguish statistical evidence from practical importance, state the most consequential limitations, and suggest one sensible next step. Avoid causal claims unless the study design supports them.**
+
+Question: (Delete Later)
+How is the amount spent on healthcare related to age, sex, BMI, number of children, smoking status, and region of the United States you live in?
+
+What we found in our analysis is that the three categories that most influenced the amount spent on healthcare were smoker status, age, and bmi. Holding other factors constant, our coefficient for smoker status being yes was an associated $23848.5 increase in money spent on health care. With an interaction plot by age, bmi and smoking status, we could see consistently that age and smoker status were consistent across our three bmi levels of normal, overweight and obese. What we can see is that there is less data for the smokers in the normal and overweight category which is a limitation to the data set. A next step would be to either collect more data, or see if there is an association between smoking status and bmi status. 
+
+
 
 
 
